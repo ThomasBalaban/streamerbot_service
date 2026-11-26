@@ -1,0 +1,11 @@
+{
+  "name": "otter-bridge",
+  "private": true,
+  "description": "Otter's bridge on the Windows PC (server.js). The PC already has these; on the Mac they're only for tests/test_relay.py.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "chokidar": "^4.0.3",
+    "ws": "^8.18.0"
+  }
+}
