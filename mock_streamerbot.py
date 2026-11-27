@@ -23,6 +23,7 @@ EVENTS = {"general": ["Custom"],
           "twitch": ["Follow", "Sub", "ReSub", "GiftSub", "GiftBomb", "Raid", "Cheer", "RewardRedemption",
                      "ChatMessage", "Whisper", "HypeTrainStart"],
           "raw": ["Action", "SubAction", "ActionCompleted"],
+          "misc": ["TimedAction"],
           "obs": ["SceneChanged"],
           "command": ["Triggered"]}
 

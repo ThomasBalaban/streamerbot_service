@@ -18,8 +18,8 @@ The Mac can't reach `127.0.0.1` on another machine, so Otter's bridge on the PC 
 feeds otter-points from `otter_profiles.json`, port 8420) relays it: `windows/server.js` here is that
 same file with the relay added (the lines marked `(relay)`).
 
-1. Replace the bridge's `server.js` on the PC with `windows/server.js`. No new packages: it uses the
-   same `ws` and `chokidar` it already does.
+1. Replace the bridge's `server.js` on the PC with `windows/server.js`, and put `windows/filter.js`
+   next to it. No new packages: it uses the same `ws` and `chokidar` it already does.
 2. Restart the bridge. It now also prints
    `Streamer.bot relay for Nami at ws://<this PC>:8420/streamerbot -> ws://127.0.0.1:8080/`.
 
@@ -29,6 +29,12 @@ Streamer.bot it's one more local client, like any overlay. Everything else on 84
 `/`) gets the profiles feed exactly as before, and relay connections never get it. If Streamer.bot
 isn't running, the bridge closes the connection saying so, `/health` shows that, and the service
 tries again.
+
+**Filtering:** `filter.js` names the events the relay doesn't pass on (by source, type and name, `*`
+for anything), so pure noise never leaves the PC. For now that's the clam characters' blink timers
+(`*_blinking`), which fire about once a second. The bridge reads it again whenever it's saved, no
+restart, and a `filter.js` with a mistake in it keeps the rules it had (the bridge says so in its
+window). Without a `filter.js` everything goes through.
 
 `peepingotter.local` is the PC's network name, so this keeps working when the router gives the PC a
 new address (it has: 192.168.1.166, then 192.168.68.50, then .54). `NAMI_STREAMERBOT_URL` overrides
@@ -77,8 +83,9 @@ pushes a demo event every few seconds; point the service at it with
 Tests: `~/miniconda3/envs/nami/bin/python -m pytest -q tests/`. Against the stand-in: subscribing to
 everything, the password, both spellings of source names, reconnecting, new event types. Through the
 bridge's relay (`test_relay.py`, which runs the real `windows/server.js` under Node): everything
-passes through, the profiles feed is unchanged and never reaches relay clients, and Streamer.bot not
-running is reported and picked up once it is. The relay tests need `npm install` in `windows/` once
+passes through but what `filter.js` names, `filter.js` is read again when saved (and a broken one
+keeps the rules it had), the profiles feed is unchanged and never reaches relay clients, and
+Streamer.bot not running is reported and picked up once it is. The relay tests need `npm install` in `windows/` once
 (they're skipped without it).
 
 ## Not known until it meets the real Streamer.bot
