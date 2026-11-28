@@ -13,6 +13,9 @@ PORT = int(os.environ.get("NAMI_STREAMERBOT_PORT", "8024"))
 URL = os.environ.get("NAMI_STREAMERBOT_URL", "ws://peepingotter.local:8420/streamerbot")
 PASSWORD = os.environ.get("NAMI_STREAMERBOT_PASSWORD", "")      # only if its Authentication is turned on
 DB_PATH = Path(os.environ.get("NAMI_STREAMERBOT_DB") or HERE / "data" / "streamerbot_events.db")
+# Viewers' sound commands go on to Nami through the hub (sounds.py); NAMI_STREAMERBOT_HUB=0 keeps them here
+HUB_URL = os.environ.get("NAMI_HUB_URL", "http://localhost:8002").rstrip("/")
+USE_HUB = os.environ.get("NAMI_STREAMERBOT_HUB", "1") != "0"
 
 HELLO_WAIT_S = 3          # Streamer.bot greets a new connection; older versions don't
 REQUEST_WAIT_S = 10
