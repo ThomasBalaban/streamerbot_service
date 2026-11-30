@@ -48,6 +48,11 @@ def test_sounds_nobody_asked_for_are_not():
     assert sound_command("Raw", "SubAction", {**step("Delay for 7000ms", **REWARD), "type": 1002}) is None
     assert sound_command("Twitch", "RewardRedemption", step(SCREECH, **REWARD)) is None
     assert sound_command("Raw", "SubAction", None) is None
+    # hers (redeems.py passes those on itself): marked, or from her account even if the mark got lost
+    assert sound_command("Raw", "SubAction", step(SCREECH, **REWARD, namiRedeem=True)) is None
+    assert sound_command("Raw", "SubAction", step(SCREECH, **{**REWARD, "user": "PeepingNami",
+                                                              "userName": "peepingnami", "userId": config.ME_ID})) is None
+    assert sound_command("Raw", "SubAction", step(SCREECH, **REWARD, userId="12345")) is not None
 
 
 def test_sound_words():

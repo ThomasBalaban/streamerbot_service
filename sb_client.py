@@ -10,7 +10,9 @@ On each connect:
      capitalised.
 Then every event goes to on_event(source, type, data, timestamp) until the connection drops, and we
 reconnect (1 s, doubling to RETRY_MAX_S). Asking for the list on every connect picks up event types a
-Streamer.bot update adds. Nothing here changes anything in Streamer.bot.
+Streamer.bot update adds. Nothing here changes anything in Streamer.bot. on_connect() (async) runs after
+each subscribe, and request() sends one more request on the open connection: her redeems (redeems.py)
+use them for GetActions and DoAction.
 
 The same works straight to Streamer.bot or through the bridge's relay (windows/server.js), which passes
 everything through unchanged; when the bridge can't reach Streamer.bot it closes the connection saying
@@ -39,10 +41,12 @@ class StreamerBotError(Exception):
 
 
 class StreamerBot:
-    def __init__(self, url, password="", on_event=None):
+    def __init__(self, url, password="", on_event=None, on_connect=None):
         self.url, self.password = url, password
         self.on_event = on_event or (lambda source, type_, data, ts: None)
+        self.on_connect = on_connect
         self.connected = False
+        self._ws = None
         self._ids = itertools.count(1)
         self._pending = {}
         self.stats = {"instance": None, "subscribed": 0, "sources": [], "events": 0, "last_event": None,
@@ -99,16 +103,32 @@ class StreamerBot:
             if not available:
                 raise StreamerBotError(f"GetEvents gave no events: {r}")
             subscribed = await self._subscribe(ws, available)
-            self.connected = True
+            self._ws, self.connected = ws, True
             self.stats.update(subscribed=subscribed, sources=sorted(available), connects=self.stats["connects"] + 1,
                               since=time.time(), last_error=None)
             print(f"🤖 [Streamer.bot] connected to {self.stats['instance'] or self.url}: subscribed to {subscribed} "
                   f"events from {', '.join(sorted(available))}", flush=True)
+            if self.on_connect:
+                asyncio.get_running_loop().create_task(self._connected_hook())
             await reader                                        # until the connection drops
             raise StreamerBotError(f"connection closed: {ws.close_reason}" if ws.close_reason else "connection closed")
         finally:
             reader.cancel()
-            self.connected = False
+            self._ws, self.connected = None, False
+
+    async def _connected_hook(self):
+        try:
+            await self.on_connect()
+        except Exception as e:
+            self._error(f"after connecting: {type(e).__name__}: {e}")
+
+    async def request(self, req):
+        """One request on the open connection ({"request": "DoAction", ...}); Streamer.bot's answer.
+        StreamerBotError when there's no connection (or it closes before the answer)."""
+        ws = self._ws
+        if not self.connected or ws is None:
+            raise StreamerBotError("not connected to Streamer.bot")
+        return await self._request(ws, req)
 
     async def _subscribe(self, ws, available):
         """Subscribe to everything GetEvents listed; returns how many event types it took."""

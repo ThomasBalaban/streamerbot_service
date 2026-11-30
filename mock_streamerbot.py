@@ -2,7 +2,10 @@
 mock_streamerbot.py — a stand-in for Streamer.bot's WebSocket server, for the tests and for trying the
 service without the Windows PC. It follows Streamer.bot's docs: Hello on connect (with a salt and
 challenge when a password is set), Authenticate, GetEvents (sources spelled lowercase), Subscribe, and
-events pushed as {timeStamp, event: {source, type}, data} to whoever subscribed.
+events pushed as {timeStamp, event: {source, type}, data} to whoever subscribed. GetActions lists
+`actions`; DoAction runs nothing, it notes the request in `done` and answers like Streamer.bot 1.0.7
+("The action '<id>' was not found" for one it doesn't have), then, for an action in `plays`, pushes the
+Raw "Play sound" step that action would, with the arguments it was given.
 
   python mock_streamerbot.py [--port 18080] [--password secret]   pushes a demo event every few seconds
   NAMI_STREAMERBOT_URL=ws://127.0.0.1:18080/ python main.py        then points the service at it
@@ -29,11 +32,15 @@ EVENTS = {"general": ["Custom"],
 
 
 class MockStreamerBot:
-    def __init__(self, port=0, password="", events=None, case="insensitive"):
+    def __init__(self, port=0, password="", events=None, case="insensitive", actions=None, plays=None):
         """case: how Subscribe matches source names. "insensitive", "exact" (as GetEvents spells them),
-        or "capitalised" (only "Twitch", not "twitch")."""
+        or "capitalised" (only "Twitch", not "twitch"). actions: GetActions' list; plays: action id ->
+        the "Play sound" step's name."""
         self.port, self.password, self.case = port, password, case
         self.events = events or EVENTS
+        self.actions = actions or []
+        self.plays = plays or {}
+        self.done = []                           # DoAction requests: (when, action, args)
         self.clients = {}                        # ws -> {(source lowercased, type)}
         self.server = None
 
@@ -84,6 +91,23 @@ class MockStreamerBot:
                             self.clients[ws] |= {(real, t) for t in got}
                             took[name] = got
                     await ws.send(json.dumps({"status": "ok", "id": rid, "events": took}))
+                elif kind == "GetActions":
+                    await ws.send(json.dumps({"status": "ok", "id": rid, "count": len(self.actions), "actions": self.actions}))
+                elif kind == "DoAction":
+                    act = req.get("action") or {}
+                    found = next((a for a in self.actions if a["id"] == act.get("id")), None)
+                    if not found:
+                        await ws.send(json.dumps({"status": "error", "id": rid,
+                                                  "error": f"The action '{act.get('id')}' was not found"}))
+                        continue
+                    self.done.append((asyncio.get_running_loop().time(), found, req.get("args") or {}))
+                    await ws.send(json.dumps({"status": "ok", "id": rid}))
+                    if found["id"] in self.plays:
+                        run = os.urandom(8).hex()
+                        await self.emit("Raw", "SubAction", {
+                            "parentId": found["id"], "parentName": found["name"], "type": 1, "id": run,
+                            "name": self.plays[found["id"]],
+                            "arguments": {**(req.get("args") or {}), "actionName": found["name"], "runningActionId": run}})
                 else:
                     await ws.send(json.dumps({"status": "error", "id": rid}))
         except websockets.ConnectionClosed:

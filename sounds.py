@@ -10,6 +10,8 @@ streak's sting, a websocket message) aren't anyone's command and aren't passed o
 Each one goes to the hub as `sound_command`, once per action run:
   {"user": "TobyPasta", "username": "tobypasta", "name": "screech",
    "sound": "roblox screech psst (doors)", "via": "reward", "timestamp": 1795853392.3}
+Nami's own (redeems.py, via "nami") go the same way, sent when she runs one; the steps her run sets
+off carry the MARK argument and aren't passed on again.
 """
 import asyncio
 import collections
@@ -20,7 +22,10 @@ from typing import Optional
 
 import socketio
 
-PLAY_SOUND = 1                       # Streamer.bot's sub-action type for "Play sound"
+import config
+
+PLAY_SOUND = 1                      # Streamer.bot's sub-action type for "Play sound"
+MARK = "namiRedeem"                  # an argument on the actions Nami runs herself (redeems.py)
 # words in sound files' names that say nothing about the sound
 NOISE = re.compile(r"\((?:\d+)\)|\b(?:sound\s+effects?|sound\s+bites?|sfx|hd|made\s+with\s+voicemod|sound)\b", re.I)
 
@@ -42,6 +47,9 @@ def sound_command(source: str, type_: str, data) -> Optional[dict]:
     if source.lower() != "raw" or type_ != "SubAction" or not isinstance(data, dict) or data.get("type") != PLAY_SOUND:
         return None
     args = data.get("arguments") or {}
+    if args.get(MARK) or (config.ME_ID and str(args.get("userId") or "") == config.ME_ID):
+        return None                  # hers: redeems.py passed it on when she ran it (her account's id too,
+                                     # in case Streamer.bot ever doesn't hand the mark back)
     username = str(args.get("userName") or "").strip()
     reward = str(args.get("rewardName") or "").strip()
     command = str(args.get("command") or args.get("commandName") or "").strip()
@@ -73,21 +81,32 @@ class SoundRelay:
         if run and run in self._runs:
             return
         self._runs.append(run)
+        self.pass_on(cmd)
+
+    def pass_on(self, cmd):
+        """One sound command to the hub, now (inside the event loop)."""
         cmd["timestamp"] = time.time()
-        print(f"🔊 [Streamer.bot] {cmd['user']}: {cmd['name']}" + (f" ({cmd['sound']})" if cmd["sound"] else ""), flush=True)
+        print(f"🔊 [Streamer.bot] {cmd['user']}: {cmd['name']}" + (f" ({cmd['sound']})" if cmd.get("sound") else ""),
+              flush=True)
         if self.enabled:
             asyncio.get_running_loop().create_task(self._emit(cmd))
 
     async def _emit(self, cmd):
-        sio = self.sio
-        if sio is None or not sio.connected:
-            return
-        try:
-            await sio.emit("sound_command", cmd)
+        if await self.send("sound_command", cmd):
             self.stats["sounds_passed"] += 1
             self.stats["last_sound"] = {k: cmd[k] for k in ("user", "name", "timestamp")}
+
+    async def send(self, event, data) -> bool:
+        """Any event to the hub (predictions.py uses it too); False when the hub isn't there."""
+        sio = self.sio
+        if not self.enabled or sio is None or not sio.connected:
+            return False
+        try:
+            await sio.emit(event, data)
+            return True
         except Exception as e:
-            print(f"⚠️  [Streamer.bot] couldn't pass a sound on to the hub: {e}", flush=True)
+            print(f"⚠️  [Streamer.bot] couldn't pass a {event} on to the hub: {e}", flush=True)
+            return False
 
     async def run(self):
         """Stays connected to the hub: a fresh client per try, retrying 1 s doubling to 30 s."""

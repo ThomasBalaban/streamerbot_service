@@ -89,6 +89,20 @@ class EventLog:
             out.append(d)
         return out
 
+    def reward_sounds(self):
+        """Each (action, reward) a viewer's redemption has been seen playing a sound for (a Raw "Play sound"
+        step with a rewardName; never Nami's own runs): [{"action", "reward", "cost", "step"}], newest first."""
+        rows = self.db.execute("""SELECT json_extract(data, '$.arguments.actionName') AS action,
+                                  json_extract(data, '$.arguments.rewardName') AS reward,
+                                  json_extract(data, '$.arguments.rewardCost') AS cost,
+                                  json_extract(data, '$.name') AS step, MAX(id) AS newest
+                                  FROM events WHERE source = 'Raw' COLLATE NOCASE AND type = 'SubAction'
+                                  AND json_extract(data, '$.type') = 1
+                                  AND json_extract(data, '$.arguments.rewardName') IS NOT NULL
+                                  AND json_extract(data, '$.arguments.namiRedeem') IS NULL
+                                  GROUP BY action, reward ORDER BY newest DESC""").fetchall()
+        return [{k: r[k] for k in ("action", "reward", "cost", "step")} for r in rows if r["action"]]
+
     def events(self, source="", type_="", user="", q="", since=None, before=None, limit=100):
         """Newest first. q searches the data's text."""
         where, args = ["1=1"], []
