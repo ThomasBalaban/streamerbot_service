@@ -5,9 +5,10 @@ point redeems, hype trains, every action that runs (random events, snowball figh
 and its steps, OBS changes, commands, everything. Nothing in Streamer.bot changes: none of its
 actions or commands are edited, it just reports what happens over its own WebSocket server.
 
-Events are kept (`data/streamerbot_events.db`, git-ignored). **Viewers' sound commands go on to
-Nami** as they happen (below); everything else is only kept for now. `/summary` shows what Otter's
-setup really sends, and that decides what she reacts to next.
+Events are kept (`data/streamerbot_events.db`, git-ignored). **Viewers' sound commands and the
+channel's predictions go on to Nami** as they happen, and she uses Streamer.bot herself: **her own sound
+redeems** and **her title and game changes** (all below). Everything else is only kept for now.
+`/summary` shows what Otter's setup really sends, and that decides what she reacts to next.
 
 ## Setting up the Windows PC (once)
 
@@ -89,8 +90,8 @@ lines runs that reward's own Streamer.bot action (`DoAction`) at the tag's momen
 account (PeepingNami). It's the same action a viewer's redemption runs, unchanged, so it plays exactly
 like theirs. Nothing in Streamer.bot is edited; Otter OK'd running his existing actions (2026-11-28).
 Free, no limit (Otter's call). `[[redeem screech 3]]` plays it three times, and tags that land together
-go off 0.6 s apart. A line that's cut off drops the ones it didn't reach, and more than 10 in one line is
-taken as a bug.
+go off 0.6 s apart. A line that's cut off drops the ones it didn't reach. Only the first 10 in one line
+go off (a bug guard, not a limit on her).
 
 The timing comes from the TTS service: its `/ws` announces each clip with her tags as timed cues
 (`NAMI_TTS_URL`, default `http://localhost:8004`), the same feed her avatar acts on (the avatar
@@ -121,7 +122,7 @@ and, when chat spams one she has, says she can join in. `NAMI_STREAMERBOT_REDEEM
 `predictions.py`. Each channel prediction goes to the hub as `prediction` as Streamer.bot reports it:
 created, updated (someone bet), locked, completed, canceled. Each carries its sides' names and totals
 (`{"phase", "id", "title", "outcomes": [{"id", "title", "users", "points"}], "started_at", "locks_at",
-"winning_outcome_id"}`). The director decides her bets with them (`director_engine/services/predictions.py`),
+"winning_outcome_id", "status", "at"}`). The director decides her bets with them (`director_engine/services/predictions.py`),
 and `points_service` places them. The 1-point Coin Flip reward makes one too: "HEADS OR TAILS", 30 s.
 
 ## Her title and game
@@ -149,11 +150,11 @@ didn't show a change, e.g. a game name that isn't a Twitch category). The direct
 
 | Route | |
 |---|---|
-| `GET /health` | connected or not (and the last error), Streamer.bot's name and version, how many event types it's subscribed to, events kept, the hub link (`hub`), sound commands passed on (`sounds_passed`, `last_sound`) |
+| `GET /health` | connected or not (and the last error), Streamer.bot's name and version, how many event types it's subscribed to, events kept, the hub link (`hub`), sound commands passed on (`sounds_passed`, `last_sound`), her redeems (`redeem_sounds`, `redeemed`, `last_redeem`, `redeem_error`), predictions passed on (`predictions_passed`, `last_prediction`), and `channel` (as `GET /channel`) |
 | `GET /summary?hours=&by=label&source=&type=` | what came through: per source and type, or per label (`by=label&source=raw&type=Action`: which actions ran), with counts, how many people, first and last, and the newest one as an example |
 | `GET /events?source=&type=&user=&q=&hours=&before=&limit=` | the events themselves, newest first |
-| `GET /redeems` | her sound redeems: `on`, `connected`, `me`, and `sounds` (`name`, `action`, `cost`, `sound`) |
-| `POST /redeem {"name": "brainds", "times": 1}` | plays one of hers now, as she would (to try one by hand: it really plays on stream) |
+| `GET /redeems` | her sound redeems: `on`, `connected`, `tts_link`, `me`, and `sounds` (`name`, `action`, `cost`, `sound`) |
+| `POST /redeem {"name": "brainds", "times": 1}` | plays one of hers now, as she would (`times` 1-10; to try one by hand: it really plays on stream) |
 | `GET /channel` | her title / game changes: `on`, `connected`, `tts_link`, `title` (`can`, `wait_s`, `last_at`), `game` (`can`, `asked_by`, `asked_left_s`), Twitch's `now`, the `last` try |
 | `POST /channel/asked {"by", "for_s"}` | Otter or a mod just talked to her: a game change is allowed for a while (the director) |
 | `POST /channel/title {"title"}` | changes the title now, by her rules (by hand: it really changes it, and starts her 10 minutes) |
@@ -166,8 +167,9 @@ The launcher runs it in the `nami` conda env (`requirements.txt`). By hand:
 
 Environment variables: `NAMI_STREAMERBOT_URL`, `NAMI_STREAMERBOT_PASSWORD`, `NAMI_STREAMERBOT_PORT`
 (8024), `NAMI_STREAMERBOT_DB`, `NAMI_HUB_URL` (`http://localhost:8002`), `NAMI_STREAMERBOT_HUB=0`,
-`NAMI_STREAMERBOT_REDEEMS=0`, `NAMI_TTS_URL` (`http://localhost:8004`), `NAMI_STREAMERBOT_ME` (PeepingNami),
-`NAMI_STREAMERBOT_ME_ID`.
+`NAMI_STREAMERBOT_REDEEMS=0`, `NAMI_STREAMERBOT_CHANNEL=0`, `NAMI_TTS_URL` (`http://localhost:8004`),
+`NAMI_STREAMERBOT_ME` (PeepingNami), `NAMI_STREAMERBOT_ME_ID`. Her last title change time is kept in
+`data/channel_state.json`.
 
 Without the Windows PC: `python mock_streamerbot.py --port 18080` is a stand-in Streamer.bot that
 pushes a demo event every few seconds; point the service at it with
@@ -183,12 +185,15 @@ keeps the rules it had), the profiles feed is unchanged and never reaches relay 
 Streamer.bot not running is reported and picked up once it is. Her redeems (`test_redeems.py`): her list
 from the real group's names (Otter's rules), loose names, a new sound reward joining, the tag grammar,
 spacing and the bug guard, off and not connected, and end to end: a stand-in TTS clip's cues to
-DoAction on the stand-in Streamer.bot on time and as her, to the stand-in hub as hers, once. The relay tests need `npm install` in `windows/` once
-(they're skipped without it).
+DoAction on the stand-in Streamer.bot on time and as her, to the stand-in hub as hers, once. Predictions
+(`test_predictions.py`): Streamer.bot 1.0.7's own prediction events as the hub gets them. Her title and game
+(`test_channel.py`): the tags, Otter's rules, DoAction, Twitch's StreamUpdate on it, her clips. The relay
+tests need `npm install` in `windows/` once (they're skipped without it).
 
-## Not known until it meets the real Streamer.bot
+## Handled both ways
 
-Its docs leave a few things open, so the client handles both ways where it can:
+It has run against Otter's real Streamer.bot (1.0.7) since 2026-11-25. Its docs leave a few things open,
+and the client still handles both ways:
 - source names are spelled `twitch` in its event list and `Twitch` in its subscribe example
   (it tries the first, then the second);
 - what an Authenticate failure looks like (anything but `ok` counts as turned down).
