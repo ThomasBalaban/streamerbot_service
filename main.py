@@ -6,13 +6,16 @@ Connects to Streamer.bot's WebSocket server on the Windows PC, subscribes to eve
 chat command whose action plays a sound) go on to Nami through the hub as they happen (sounds.py);
 everything else is only kept, for now. Nami plays sound redeems herself: [[redeem NAME]] in her line
 runs that reward's action at its moment in her clip (redeems.py). The channel's predictions go to the
-hub as they start, change, lock and end (predictions.py), for her bets. She changes the stream's title
+hub as they start, change, lock and end (predictions.py), for her bets. Follows, subs, gift subs, raids and
+bits go to the hub as they happen (stream_events.py), for her reactions. Otter's "NAMI HAS A GUN" random event goes to
+the hub as it starts, shoots at each chat message and ends (gun.py): her avatar pulls a gun. She changes the stream's title
 ([[title: X]], once every 10 minutes) and its game ([[game: X]], when Otter or a mod asks) through Otter's
 "Nami's Toys" actions (channel.py).
 
 HTTP:
   GET /health                         up, connected to Streamer.bot or not (and why), what it's subscribed to,
-                                      how many events kept, the hub link and the sound commands passed on
+                                      how many events kept, the hub link, the sound commands and stream events
+                                      passed on
   GET /summary?hours=&by=label&source=&type=   what came through: per source/type (or per label: which
                                       actions ran, which rewards), counts, people, first/last, an example
   GET /events?source=&type=&user=&q=&hours=&before=&limit=   the events themselves, newest first
@@ -24,6 +27,11 @@ HTTP:
   POST /channel/asked {"by", "for_s"?}   Otter or a mod just talked to her: a game change is allowed (the director)
   POST /channel/title {"title"}       changes the title now, by her rules (to try it by hand: it starts her 10 minutes)
   POST /channel/game {"game"}         changes the game now (by hand: Otter's asking, so no ask needed)
+  POST /stream_event {"kind", "user", "viewers"?, "bits"?, "count"?, "months"?, "text"?, ...}   a made-up follow /
+                                      sub / resub / gift_sub / gift_bomb / raid / cheer to her now, to try her
+                                      reaction (marked as a test)
+  POST /gun {"phase": "start" | "shot" | "end", "user"?, "text"?, "hit"?}   Otter's "Nami has a gun" event by hand: her
+                                      avatar pulls the gun, shoots at a made-up chat message, puts it away (a test)
 """
 import asyncio
 import time
@@ -38,6 +46,8 @@ import config
 from event_log import EventLog
 from channel import Channel
 from predictions import PredictionRelay
+from stream_events import StreamEventRelay, by_hand
+from gun import GunRelay
 from redeems import GAP_S, Redeemer
 from sb_client import StreamerBot
 from sounds import SoundRelay
@@ -45,6 +55,8 @@ from sounds import SoundRelay
 log = EventLog(config.DB_PATH)
 sounds = SoundRelay(config.HUB_URL, config.USE_HUB)
 predictions = PredictionRelay(sounds)          # (through the same hub link)
+stream_events = StreamEventRelay(sounds)
+gun = GunRelay(sounds)
 
 
 def on_event(source, type_, data, ts):
@@ -52,6 +64,8 @@ def on_event(source, type_, data, ts):
     sounds.on_event(source, type_, data)
     redeems.on_event(source, type_, data)
     predictions.on_event(source, type_, data)
+    stream_events.on_event(source, type_, data)
+    gun.on_event(source, type_, data)
     channel.on_event(source, type_, data)
 
 
@@ -94,7 +108,8 @@ def _since(hours):
 @app.get("/health")
 async def health():
     return {"status": "ok", "connected": bot.connected, "url": config.URL, "kept": log.count(), **bot.stats,
-            **sounds.stats, **redeems.stats, **predictions.stats, "channel": channel.listing()}
+            **sounds.stats, **redeems.stats, **predictions.stats, **stream_events.stats, **gun.stats,
+            "channel": channel.listing()}
 
 
 @app.get("/summary")
@@ -159,6 +174,48 @@ class GameRequest(BaseModel):
 @app.post("/channel/game")
 async def channel_game(req: GameRequest):
     return await channel.change("game", req.game, by_hand=True)
+
+
+class StreamEventRequest(BaseModel):
+    kind: str
+    user: str = ""
+    viewers: int = 0
+    bits: int = 0
+    count: int = 0
+    months: int = 0
+    streak: int = 0
+    text: str = ""
+    recipient: str = ""
+    tier: str = ""
+
+
+@app.post("/stream_event")
+async def stream_event_by_hand(req: StreamEventRequest):
+    e = by_hand(**req.model_dump())
+    if not e:
+        return {"ok": False, "why": "kind must be follow, sub, resub, gift_sub, gift_bomb, raid or cheer (with a user)"}
+    sent = await stream_events.try_one(e)
+    return {"ok": sent, "why": "" if sent else "the hub isn't connected", "event": e}
+
+
+class GunRequest(BaseModel):
+    phase: str
+    user: str = "SomeViewer"
+    text: str = "hello?"
+    hit: Optional[bool] = None
+
+
+@app.post("/gun")
+async def gun_by_hand(req: GunRequest):
+    if req.phase == "start":
+        e = gun.start("by hand", test=True) or {"already": "on"}
+    elif req.phase == "shot":
+        e = gun.shot(req.user, req.text, "", req.hit, test=True)
+    elif req.phase == "end":
+        e = gun.end("by hand", test=True) or {"already": "off"}
+    else:
+        return {"ok": False, "why": "phase must be start, shot or end"}
+    return {"ok": sounds.stats.get("hub", False), "event": e, "on": gun.on}
 
 
 if __name__ == "__main__":

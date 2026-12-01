@@ -5,9 +5,11 @@ point redeems, hype trains, every action that runs (random events, snowball figh
 and its steps, OBS changes, commands, everything. Nothing in Streamer.bot changes: none of its
 actions or commands are edited, it just reports what happens over its own WebSocket server.
 
-Events are kept (`data/streamerbot_events.db`, git-ignored). **Viewers' sound commands and the
-channel's predictions go on to Nami** as they happen, and she uses Streamer.bot herself: **her own sound
-redeems** and **her title and game changes** (all below). Everything else is only kept for now.
+Events are kept (`data/streamerbot_events.db`, git-ignored). **Viewers' sound commands, the channel's
+predictions, follows, subs, gift subs, raids and bits, and Otter's "Nami has a gun" random event go on to
+Nami** as they happen, and she uses
+Streamer.bot herself: **her own sound redeems** and **her title and game changes** (all below). Everything
+else is only kept for now.
 `/summary` shows what Otter's setup really sends, and that decides what she reacts to next.
 
 ## Setting up the Windows PC (once)
@@ -125,6 +127,44 @@ created, updated (someone bet), locked, completed, canceled. Each carries its si
 "winning_outcome_id", "status", "at"}`). The director decides her bets with them (`director_engine/services/predictions.py`),
 and `points_service` places them. The 1-point Coin Flip reward makes one too: "HEADS OR TAILS", 30 s.
 
+## Follows, subs, raids and bits → Nami
+
+`stream_events.py`. Twitch's Follow, Sub, ReSub, GiftSub, GiftBomb, Raid and Cheer (and PrimePaidUpgrade /
+GiftPaidUpgrade, as subs) go to the hub as `stream_event` as they arrive: `{"kind", "user", "anonymous",
+"count", "viewers", "bits", "tier", "months", "streak", "text", "recipient", "from_bomb", "upgrade", "test",
+"at"}` (the module's docstring has each field). Every raid goes on, a 1-viewer one too; the director
+decides how she reacts (`director_engine/services/stream_events.py`: it ignores raids under 2 viewers,
+makes a gift bomb one line, never reads out a follow flood's names). A sub Twitch also reports as a gift
+isn't passed on twice. Ads aren't passed on (Otter: no ad warnings). First-time chatters don't come from
+here: twitch_service marks them on the chat line (Twitch's own flag).
+
+No real follow, sub, raid or cheer has come through Streamer.bot 1.0.7 yet (stream 19 had none), so each
+is read both ways: Streamer.bot 1.0's `user: {id, login, name}` (its chat events) and the older flat
+fields in `@streamerbot/client`'s types (`user_name`, `displayName`, Raid's `from_broadcaster_user_name`,
+GiftSub's `recipientDisplayName` and `fromSubBomb`, ...). A sub's tier is only named when it's
+unmistakable ("prime", 1000/2000/3000): Streamer.bot's bare numbers could count from Prime or from Tier 1.
+Once real ones are kept, `GET /events?type=Sub` (and Follow, Raid, ...) shows which way they came.
+
+To try her reaction by hand: `POST /stream_event` (below) sends a made-up one, marked as a test.
+
+## "Nami has a gun" → Nami
+
+`gun.py`. Otter's random event (their "Chat Random Events" group): the "random event timer " run posts
+"NAMI HAS A GUN EVERYONE GET DOWN AND HIDE", turns the action "NAMI HAS A GUN EVERYONE GET DOWN - RET " on
+for 60 s, then off ("Nami's tits have chilled out"). While it's on, every chat message (not PeepingNami's: it's
+Streamer.bot's own account) runs it: their gun sound, then 1 in 3 is a hit ("nami shot X :( sad" and a 60 s
+timeout), the rest "nami shot at X and missed" (their export of 2026-10-30; the action still had 11 steps on 11-29).
+
+Nothing in Streamer.bot changes: this watches the steps it reports as they run (Raw `SubAction`, each with its
+run's id and the chat message that set it off). Start: the step turning the gun action on, or the run's
+"NAMI HAS A GUN" message, or a shot while it was off (the action turned on by hand). End: the step turning it
+off, or "chilled out", or no sign of it for a while (75 s after the start, 20 s after the last shot). A shot:
+the gun action's own run; its Play sound step is the bang, its message ("missed" or not) or its timeout says
+hit or miss (no answer in 0.4 s: it goes as unknown). Each goes to the hub as `nami_gun`:
+`{"phase": "start" | "shot" | "end", "user", "text", "msg_id", "hit", "at", "test"}`. Her avatar pulls a gun and
+shoots at chat (`nami_avatar/gun.py`); the director gives her a line at the start and the end, with every
+shot in her log. `POST /gun` runs one by hand.
+
 ## Her title and game
 
 `channel.py`. She changes the stream's title and game through Otter's two actions in his **"Nami's Toys"**
@@ -150,7 +190,7 @@ didn't show a change, e.g. a game name that isn't a Twitch category). The direct
 
 | Route | |
 |---|---|
-| `GET /health` | connected or not (and the last error), Streamer.bot's name and version, how many event types it's subscribed to, events kept, the hub link (`hub`), sound commands passed on (`sounds_passed`, `last_sound`), her redeems (`redeem_sounds`, `redeemed`, `last_redeem`, `redeem_error`), predictions passed on (`predictions_passed`, `last_prediction`), and `channel` (as `GET /channel`) |
+| `GET /health` | connected or not (and the last error), Streamer.bot's name and version, how many event types it's subscribed to, events kept, the hub link (`hub`), sound commands passed on (`sounds_passed`, `last_sound`), her redeems (`redeem_sounds`, `redeemed`, `last_redeem`, `redeem_error`), predictions passed on (`predictions_passed`, `last_prediction`), follows / subs / raids / bits passed on (`stream_events_passed`, `last_stream_event`), the gun event (`gun_on`, `gun_shots`, `gun_hits`, `last_gun`), and `channel` (as `GET /channel`) |
 | `GET /summary?hours=&by=label&source=&type=` | what came through: per source and type, or per label (`by=label&source=raw&type=Action`: which actions ran), with counts, how many people, first and last, and the newest one as an example |
 | `GET /events?source=&type=&user=&q=&hours=&before=&limit=` | the events themselves, newest first |
 | `GET /redeems` | her sound redeems: `on`, `connected`, `tts_link`, `me`, and `sounds` (`name`, `action`, `cost`, `sound`) |
@@ -159,6 +199,8 @@ didn't show a change, e.g. a game name that isn't a Twitch category). The direct
 | `POST /channel/asked {"by", "for_s"}` | Otter or a mod just talked to her: a game change is allowed for a while (the director) |
 | `POST /channel/title {"title"}` | changes the title now, by her rules (by hand: it really changes it, and starts her 10 minutes) |
 | `POST /channel/game {"game"}` | changes the game now (by hand counts as Otter asking) |
+| `POST /gun {"phase": "start" \| "shot" \| "end", "user"?, "text"?, "hit"?}` | Otter's "Nami has a gun" event by hand, through the hub as the real one (marked as a test): her avatar pulls the gun, shoots at a made-up chat message, puts it away |
+| `POST /stream_event {"kind", "user", "viewers"?, "bits"?, "count"?, "months"?, "streak"?, "text"?, "recipient"?, "tier"?}` | a made-up follow / sub / resub / gift_sub / gift_bomb / raid / cheer to her now, marked as a test, to try her reaction (e.g. `{"kind": "raid", "user": "SomeStreamer", "viewers": 12}`) |
 
 ## Running it
 
@@ -186,7 +228,11 @@ Streamer.bot not running is reported and picked up once it is. Her redeems (`tes
 from the real group's names (Otter's rules), loose names, a new sound reward joining, the tag grammar,
 spacing and the bug guard, off and not connected, and end to end: a stand-in TTS clip's cues to
 DoAction on the stand-in Streamer.bot on time and as her, to the stand-in hub as hers, once. Predictions
-(`test_predictions.py`): Streamer.bot 1.0.7's own prediction events as the hub gets them. Her title and game
+(`test_predictions.py`): Streamer.bot 1.0.7's own prediction events as the hub gets them. Follows, subs,
+raids and bits (`test_stream_events.py`): both payload shapes, gift bombs, anonymous gifts, tiers, cheermotes
+stripped, what isn't one, and the by-hand route. The gun event (`test_gun.py`): their event's real step sequence
+(start, a miss, a hit, end), turned on by hand and ending on its own, a shot with no answer, never her own
+lines or other actions. Her title and game
 (`test_channel.py`): the tags, Otter's rules, DoAction, Twitch's StreamUpdate on it, her clips. The relay
 tests need `npm install` in `windows/` once (they're skipped without it).
 
