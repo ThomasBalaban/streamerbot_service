@@ -8,7 +8,9 @@ everything else is only kept, for now. Nami plays sound redeems herself: [[redee
 runs that reward's action at its moment in her clip (redeems.py). The channel's predictions go to the
 hub as they start, change, lock and end (predictions.py), for her bets. Follows, subs, gift subs, raids and
 bits go to the hub as they happen (stream_events.py), for her reactions. Otter's "NAMI HAS A GUN" random event goes to
-the hub as it starts, shoots at each chat message and ends (gun.py): her avatar pulls a gun. She changes the stream's title
+the hub as it starts, shoots at each chat message and ends (gun.py): her avatar pulls a gun. Chat's games (Russian roulette,
+the snowball fight, the chair timeout) go to the hub as their results post in chat under her name (chat_games.py), for her
+reactions as their host. She changes the stream's title
 ([[title: X]], once every 10 minutes) and its game ([[game: X]], when Otter or a mod asks) through Otter's
 "Nami's Toys" actions (channel.py).
 
@@ -32,6 +34,8 @@ HTTP:
                                       reaction (marked as a test)
   POST /gun {"phase": "start" | "shot" | "end", "user"?, "text"?, "hit"?}   Otter's "Nami has a gun" event by hand: her
                                       avatar pulls the gun, shoots at a made-up chat message, puts it away (a test)
+  POST /chat_game {"text"}            one of the games' chat lines, pasted ("💥 BANG! @X pulled the trigger..."): passed
+                                      on to her as if it had just posted (a test)
 """
 import asyncio
 import time
@@ -48,6 +52,7 @@ from channel import Channel
 from predictions import PredictionRelay
 from stream_events import StreamEventRelay, by_hand
 from gun import GunRelay
+from chat_games import ChatGameRelay
 from redeems import GAP_S, Redeemer
 from sb_client import StreamerBot
 from sounds import SoundRelay
@@ -57,6 +62,7 @@ sounds = SoundRelay(config.HUB_URL, config.USE_HUB)
 predictions = PredictionRelay(sounds)          # (through the same hub link)
 stream_events = StreamEventRelay(sounds)
 gun = GunRelay(sounds)
+chat_games = ChatGameRelay(sounds, config.ME)
 
 
 def on_event(source, type_, data, ts):
@@ -66,6 +72,7 @@ def on_event(source, type_, data, ts):
     predictions.on_event(source, type_, data)
     stream_events.on_event(source, type_, data)
     gun.on_event(source, type_, data)
+    chat_games.on_event(source, type_, data)
     channel.on_event(source, type_, data)
 
 
@@ -108,7 +115,7 @@ def _since(hours):
 @app.get("/health")
 async def health():
     return {"status": "ok", "connected": bot.connected, "url": config.URL, "kept": log.count(), **bot.stats,
-            **sounds.stats, **redeems.stats, **predictions.stats, **stream_events.stats, **gun.stats,
+            **sounds.stats, **redeems.stats, **predictions.stats, **stream_events.stats, **gun.stats, **chat_games.stats,
             "channel": channel.listing()}
 
 
@@ -216,6 +223,18 @@ async def gun_by_hand(req: GunRequest):
     else:
         return {"ok": False, "why": "phase must be start, shot or end"}
     return {"ok": sounds.stats.get("hub", False), "event": e, "on": gun.on}
+
+
+class ChatGameRequest(BaseModel):
+    text: str
+
+
+@app.post("/chat_game")
+async def chat_game_by_hand(req: ChatGameRequest):
+    e = chat_games.by_hand(req.text)
+    if not e:
+        return {"ok": False, "why": "that isn't one of the roulette / snowball fight / chair lines"}
+    return {"ok": sounds.stats.get("hub", False), "event": e}
 
 
 if __name__ == "__main__":

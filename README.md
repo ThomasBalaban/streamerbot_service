@@ -165,6 +165,23 @@ hit or miss (no answer in 0.4 s: it goes as unknown). Each goes to the hub as `n
 shoots at chat (`nami_avatar/gun.py`); the director gives her a line at the start and the end, with every
 shot in her log. `POST /gun` runs one by hand.
 
+## Chat's games → Nami
+
+`chat_games.py`. Otter's Russian roulette (the "Russian Roullete" redeem, plus "auto spin roulette wheel" every
+10 minutes), the snowball fight (their December event: its own random timer or the "SNOWBALL FIGHT REDEEM"; 90 s
+of `!snowball`) and the chair timeout (the random event timer's 6 or 7) post every result in chat themselves, as
+Streamer.bot's bot account, PeepingNami (or Otter's, if the bot isn't connected). Her own lines never reach her
+(twitch_service skips them), so this reads them from Streamer.bot's `Twitch.ChatMessage` events, only hers or
+Otter's (a viewer's lookalike counts for nothing), by their wording in Otter's C# (export of 2026-10-30, the same
+live on 12-02). If Otter rewords one, its pattern in `chat_games.py` has to follow; the module's docstring lists
+every line. Each goes to the hub as `chat_game`:
+`{"game": "roulette" | "snowball" | "chair", "kind", "user", "victim"?, "chamber"?, "of"?, "minutes"?, "mod"?,
+"hit"?, "hp"?, "damage"?, "kills"?, "by"?, "timer"?, "at", "test"}` (`kind`: bang, click, survived, spin, sawed,
+hint, jammed, mod_back; start, end, ko, hit, god, self_ko, slip, pile_on, melt, mod_back; chaired, back. `mod`: a
+moderator, from the role on their own chat lines or the isModerator of a redemption they made. A spin's `by` / `timer`:
+who spun it, or Otter's 10-minute auto-spin, from the spin action's Raw `Action` event just before). The director picks what she reacts to, as their host
+(`director_engine/services/chat_games.py`). `POST /chat_game {"text"}` passes one pasted line on as a test.
+
 ## Her title and game
 
 `channel.py`. She changes the stream's title and game through Otter's two actions in his **"Nami's Toys"**
