@@ -139,3 +139,50 @@ def test_by_hand_start_shot_end():
         await asyncio.sleep(0.02)
         assert [d["phase"] for _, d in hub.sent] == ["start", "shot", "end"]
     asyncio.run(go())
+
+
+def test_her_account_is_the_one_given():
+    """Her login comes from config.ME (NAMI_STREAMERBOT_ME), like the rest of the service; it was hard-coded here (12-12)."""
+    async def go():
+        hub = Hub()
+        relay = GunRelay(hub, me="NamiAlt")
+        feed(relay, gun_run("r1", "NamiAlt", "nami shot X", hit=True))       # her own line: never a shot
+        feed(relay, gun_run("r2", "PeepingNami", "hi", hit=False))           # (not her account here: a viewer like any)
+        await asyncio.sleep(0.05)
+        assert [(d["phase"], d["user"]) for _, d in hub.sent] == [("start", ""), ("shot", "PeepingNami")]
+        relay.end("test")
+    asyncio.run(go())
+
+
+class AckHub:
+    """The hub link as by_hand uses it: the hub answers each send (up) or doesn't (down); keeps whether it was waited on."""
+    def __init__(self, up=True):
+        self.up, self.sent = up, []
+
+    async def send(self, event, data, ack=False):
+        self.sent.append((event, data, ack))
+        return self.up(data) if callable(self.up) else self.up
+
+
+def test_by_hand_says_whether_the_hub_took_it():
+    """POST /gun's answer: everything it sent, each waiting for the hub's answer (12-12: it said ok whenever the hub
+    was connected, even when nothing was sent)."""
+    async def go():
+        hub = AckHub()
+        relay = GunRelay(hub)
+        e, ok = await relay.by_hand("shot", "SomeViewer", "hello?", True)          # off: a start goes first
+        assert ok and e["phase"] == "shot" and e["user"] == "SomeViewer" and e["test"] and relay.on
+        assert [(d["phase"], ack) for _, d, ack in hub.sent] == [("start", True), ("shot", True)]
+        assert await relay.by_hand("start") == ({}, False) and len(hub.sent) == 2  # already on: nothing sent
+        hub.up = False
+        e, ok = await relay.by_hand("end")
+        assert e["phase"] == "end" and ok is False and not relay.on                # sent, but the hub didn't take it
+        assert await relay.by_hand("end") == ({}, False) and len(hub.sent) == 3
+        hub.up = lambda d: d["phase"] != "start"                                  # the start lost, the shot taken
+        e, ok = await relay.by_hand("shot", "Ann", "yo", False)
+        assert e["phase"] == "shot" and ok is False
+        hub.up = True
+        relay.end("test")                                                          # (Streamer.bot's own: not waited on)
+        await asyncio.sleep(0.02)
+        assert hub.sent[-1][1]["phase"] == "end" and hub.sent[-1][2] is False
+    asyncio.run(go())

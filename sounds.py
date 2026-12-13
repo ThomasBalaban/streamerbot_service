@@ -26,6 +26,7 @@ import config
 
 PLAY_SOUND = 1                      # Streamer.bot's sub-action type for "Play sound"
 MARK = "namiRedeem"                  # an argument on the actions Nami runs herself (redeems.py)
+ACK_WAIT_S = 3.0                     # a send that waits for the hub's answer (the by-hand routes) gives up after this
 # words in sound files' names that say nothing about the sound
 NOISE = re.compile(r"\((?:\d+)\)|\b(?:sound\s+effects?|sound\s+bites?|sfx|hd|made\s+with\s+voicemod|sound)\b", re.I)
 
@@ -96,16 +97,21 @@ class SoundRelay:
             self.stats["sounds_passed"] += 1
             self.stats["last_sound"] = {k: cmd[k] for k in ("user", "name", "timestamp")}
 
-    async def send(self, event, data) -> bool:
-        """Any event to the hub (predictions.py uses it too); False when the hub isn't there."""
+    async def send(self, event, data, ack: bool = False) -> bool:
+        """Any event to the hub (predictions.py uses it too); False when the hub isn't there. With ack, True only
+        once the hub answers that it took it (12-12: an emit is only queued, and dropped without a word when the
+        link is going down, so the by-hand routes wait for this before they say ok)."""
         sio = self.sio
         if not self.enabled or sio is None or not sio.connected:
             return False
         try:
-            await sio.emit(event, data)
+            if ack:
+                await sio.call(event, data, timeout=ACK_WAIT_S)
+            else:
+                await sio.emit(event, data)
             return True
         except Exception as e:
-            print(f"⚠️  [Streamer.bot] couldn't pass a {event} on to the hub: {e}", flush=True)
+            print(f"⚠️  [Streamer.bot] couldn't pass a {event} on to the hub: {str(e) or type(e).__name__}", flush=True)
             return False
 
     async def run(self):

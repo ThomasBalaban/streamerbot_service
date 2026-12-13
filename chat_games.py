@@ -195,12 +195,26 @@ class ChatGameRelay:
             timer = not who or str(args.get("triggerName") or "").lower().startswith("timed")
             self._spin = (time.time(), "" if timer else who, timer)
 
-    def by_hand(self, text: str) -> Optional[dict]:
-        """One of the games' chat lines, pasted (POST /chat_game): passed on as a test."""
+    async def by_hand(self, text: str):
+        """One of the games' chat lines, pasted (POST /chat_game): passed on as a test. (the event or None, whether
+        the hub took it.) Sent here, waiting for the hub's answer, so the route says what really happened (12-12: it
+        said ok whenever the hub was connected)."""
         e = parse(text)
-        return self.send(e, test=True) if e else None
+        if not e:
+            return None, False
+        e = self._event(e, test=True)
+        return e, await self.hub.send("chat_game", e, ack=True)
 
     def send(self, e: dict, test: bool = False) -> dict:
+        e = self._event(e, test)
+        try:
+            asyncio.get_running_loop().create_task(self.hub.send("chat_game", e))
+        except RuntimeError:                                  # (no loop: a test calling it directly)
+            pass
+        return e
+
+    def _event(self, e: dict, test: bool) -> dict:
+        """The hub's chat_game for what parse() found (a moderator marked), counted and logged."""
         who = (e.get("victim") if e["game"] == "snowball" and e.get("victim") else e.get("user") or "").lower()
         if who and e["kind"] in ("bang", "ko", "pile_on", "chaired"):
             e["mod"] = self.roles.get(who) == MODERATOR
@@ -210,8 +224,4 @@ class ChatGameRelay:
         print(f"🎲 [Streamer.bot] {e['game']} {e['kind']}" + (f" {e['user']}" if e.get("user") else "")
               + (f" -> {e['victim']}" if e.get("victim") and e.get("victim") != e.get("user") else "")
               + (" (test)" if test else ""), flush=True)
-        try:
-            asyncio.get_running_loop().create_task(self.hub.send("chat_game", e))
-        except RuntimeError:                                  # (no loop: a test calling it directly)
-            pass
         return e

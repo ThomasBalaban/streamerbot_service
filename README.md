@@ -217,9 +217,9 @@ queued (a sound from minutes ago isn't news), and the service keeps retrying.
 | `POST /channel/asked {"by", "for_s"}` | Otter or a mod just talked to her (the director calls it): a game change is allowed for `for_s` seconds (default 120, at most 600) |
 | `POST /channel/title {"title"}` | changes the title now, by her rules (by hand: it really changes it, and starts her 10 minutes) |
 | `POST /channel/game {"game"}` | changes the game now (by hand counts as Otter asking) |
-| `POST /gun {"phase": "start" \| "shot" \| "end", "user"?, "text"?, "hit"?}` | the gun event by hand, through the hub like the real one (marked as a test; a shot is at a made-up chat message) |
+| `POST /gun {"phase": "start" \| "shot" \| "end", "user"?, "text"?, "hit"?}` | the gun event by hand, through the hub like the real one (marked as a test; a shot is at a made-up chat message); `ok` only once the hub has taken it, `why` if not |
 | `POST /stream_event {"kind", "user", "viewers"?, "bits"?, "count"?, "months"?, "streak"?, "text"?, "recipient"?, "tier"?}` | a made-up follow / sub / resub / gift_sub / gift_bomb / raid / cheer, marked as a test, to try her reaction (e.g. `{"kind": "raid", "user": "SomeStreamer", "viewers": 12}`) |
-| `POST /chat_game {"text"}` | one of the games' chat lines, pasted ("💥 BANG! @X pulled the trigger..."), passed on as a test |
+| `POST /chat_game {"text"}` | one of the games' chat lines, pasted ("💥 BANG! @X pulled the trigger..."), passed on as a test; `ok` only once the hub has taken it |
 
 ## Settings
 
@@ -263,7 +263,10 @@ holds the hub link every part sends through.
 - `test_stream_events.py`: both payload shapes, gift bombs, anonymous gifts, tiers, cheermotes stripped,
   what isn't one, and the by-hand route.
 - `test_gun.py`: their event's real step sequence (start, a miss, a hit, end), turned on by hand and
-  ending on its own, a shot with no answer, never her own lines or other actions.
+  ending on its own, a shot with no answer, never her own lines (her account as configured) or other
+  actions, by hand only ok when the hub took it.
+- `test_by_hand.py`: `POST /gun` and `POST /chat_game` through the service's own app and hub link: `ok`
+  only once a stand-in hub has taken the event (not when it's connected but never takes it, or isn't there).
 - `test_chat_games.py`: each game's lines, only her or Otter's lines counting, the older flat shape, by
   hand, who spun, a mod from their redemption.
 - `test_channel.py`: the tags, Otter's rules, DoAction, Twitch's StreamUpdate on it, her clips.

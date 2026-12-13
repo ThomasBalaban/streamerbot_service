@@ -38,12 +38,12 @@ PLAY_SOUND, TWITCH_MESSAGE, TIMEOUT, ACTION_STATE = 1, 10, 20, 1004    # Streame
 RESULT_WAIT_S = 0.4
 END_AFTER_S = 75.0          # their event lasts 60 s
 LAST_SHOT_S = 20.0          # turned on by hand: it's over this long after the last shot
-ME = "peepingnami"          # Streamer.bot's account (their action never shoots her)
 
 
 class GunRelay:
-    def __init__(self, hub):
+    def __init__(self, hub, me: str = "PeepingNami"):
         self.hub = hub
+        self.me = (me or "").lower()               # Streamer.bot's account, config.ME (their action never shoots her)
         self.on = False
         self.since = 0.0
         self.last_shot = 0.0
@@ -51,6 +51,7 @@ class GunRelay:
         self.done: Dict[str, float] = {}           # run ids already sent (a hit's timeout step comes after its message)
         self.stats = {"gun_on": False, "gun_shots": 0, "gun_hits": 0, "last_gun": None}
         self._ender: Optional[asyncio.Task] = None
+        self._by_hand: Optional[list] = None       # while by_hand runs: the events it made, for it to send
 
     # ── Streamer.bot's events ──────────────────────────────────────────────
     def on_event(self, source, type_, data):
@@ -76,7 +77,7 @@ class GunRelay:
         if not run or run in self.done:
             return
         user = str(args.get("user") or args.get("userName") or "").strip()
-        if not user or user.lower() == ME:
+        if not user or user.lower() == self.me:
             return
         if kind == PLAY_SOUND:
             if run not in self.pending:
@@ -153,8 +154,27 @@ class GunRelay:
                 return
             await asyncio.sleep(due - now + 0.05)
 
+    async def by_hand(self, phase: str, user: str = "", text: str = "", hit=None):
+        """One phase made up, as a test (POST /gun; phase "start" | "shot" | "end"): (the event, {} when it was already
+        on / off; whether the hub took everything it sent: a shot while it's off sends a start first). Sent here,
+        waiting for the hub's answer, so the route says what really happened (12-12: it said ok whenever the hub was
+        connected)."""
+        self._by_hand = []
+        try:
+            e = (self.start("by hand", test=True) if phase == "start" else
+                 self.shot(user, text, "", hit, test=True) if phase == "shot" else self.end("by hand", test=True))
+        finally:
+            made, self._by_hand = self._by_hand, None
+        # (all sent before any answer is awaited: each send queues its packet at once, so they go out back to
+        # back, in order; one at a time let another gun event land between a start and its shot, 12-13)
+        sent = await asyncio.gather(*(self.hub.send("nami_gun", m, ack=True) for m in made))
+        return e, bool(sent) and all(sent)
+
     def _send(self, e: dict) -> dict:
         e = {**e, "at": time.time()}
         self.stats["last_gun"] = {"phase": e["phase"], "user": e["user"], "hit": e["hit"], "at": e["at"]}
-        asyncio.get_running_loop().create_task(self.hub.send("nami_gun", e))
+        if self._by_hand is not None:
+            self._by_hand.append(e)                 # (by_hand sends it, waiting for the hub's answer)
+        else:
+            asyncio.get_running_loop().create_task(self.hub.send("nami_gun", e))
         return e

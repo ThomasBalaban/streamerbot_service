@@ -12,11 +12,12 @@ SNOW = "THREW A SNOWBALL ❄️❄️"
 
 class Hub:
     def __init__(self):
-        self.sent = []
+        self.sent, self.acks, self.up = [], [], True
 
-    async def send(self, event, data):
+    async def send(self, event, data, ack=False):
         self.sent.append((event, data))
-        return True
+        self.acks.append(ack)
+        return self.up
 
 
 def msg(login, text, msg_id="", role=1):
@@ -109,12 +110,14 @@ def test_by_hand_is_a_test():
     async def go():
         hub = Hub()
         r = ChatGameRelay(hub, "PeepingNami")
-        e = r.by_hand("SNOWBALL FIGHTTTTT!!!")
-        assert r.by_hand("hello") is None
-        await asyncio.sleep(0)
-        return e, hub.sent
-    e, sent = asyncio.run(go())
-    assert e["test"] is True and sent[0][1]["kind"] == "start"
+        e, ok = await r.by_hand("SNOWBALL FIGHTTTTT!!!")
+        assert await r.by_hand("hello") == (None, False)
+        hub.up = False
+        _, down = await r.by_hand("@Ann has been chaired. 🪑")       # sent, but the hub didn't take it: not ok (12-12)
+        return e, ok, down, hub
+    e, ok, down, hub = asyncio.run(go())
+    assert e["test"] is True and ok is True and down is False
+    assert [d["kind"] for _, d in hub.sent] == ["start", "chaired"] and hub.acks == [True, True]
 
 
 def test_who_spun():

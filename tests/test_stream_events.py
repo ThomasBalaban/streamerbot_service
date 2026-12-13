@@ -98,12 +98,22 @@ def test_by_hand_for_trying_her_reaction():
 
     class Hub:
         def __init__(self, up): self.up, self.sent = up, []
-        async def send(self, event, data):
-            self.sent.append((event, data)); return self.up
+        async def send(self, event, data, ack=False):
+            self.sent.append((event, data, ack)); return self.up
     up, down = Hub(True), Hub(False)
     assert asyncio.run(StreamEventRelay(up).try_one(e)) is True and up.sent[0][0] == "stream_event"
+    assert up.sent[0][2] is True                        # (by hand: ok is the hub's answer, 12-13)
     relay = StreamEventRelay(down)
     assert asyncio.run(relay.try_one(e)) is False and relay.stats["stream_events_passed"] == 0
+
+    async def live_one():                               # a real one doesn't wait on the hub's answer
+        hub = Hub(True)
+        relay = StreamEventRelay(hub)
+        relay.on_event("Twitch", "Follow", {"user_name": "Ann"})
+        await asyncio.sleep(0)
+        return hub.sent
+    sent = asyncio.run(live_one())
+    assert sent and sent[0][2] is False
 
 
 def test_review_fixes():

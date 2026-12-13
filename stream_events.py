@@ -177,7 +177,7 @@ class StreamEventRelay:
     async def try_one(self, e: dict) -> bool:
         """A made-up one (by_hand), to the hub now."""
         print(f"🧪 [Streamer.bot] by hand: {describe(e)}", flush=True)
-        return await self._send(e)
+        return await self._send(e, ack=True)     # (its ok is the hub's answer; the live ones don't wait, 12-13)
 
     def on_event(self, source, type_, data):
         e = stream_event(source, type_, data)
@@ -186,8 +186,8 @@ class StreamEventRelay:
         print(f"🎉 [Streamer.bot] {describe(e)}", flush=True)
         asyncio.get_running_loop().create_task(self._send(e))
 
-    async def _send(self, e) -> bool:
-        if not await self.hub.send("stream_event", e):
+    async def _send(self, e, ack: bool = False) -> bool:
+        if not await self.hub.send("stream_event", e, ack=ack):
             return False
         self.stats["stream_events_passed"] += 1
         self.stats["last_stream_event"] = {"kind": e["kind"], "user": e["user"], "at": e["at"]}

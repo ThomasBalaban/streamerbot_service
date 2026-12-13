@@ -61,7 +61,7 @@ log = EventLog(config.DB_PATH)
 sounds = SoundRelay(config.HUB_URL, config.USE_HUB)
 predictions = PredictionRelay(sounds)          # (through the same hub link)
 stream_events = StreamEventRelay(sounds)
-gun = GunRelay(sounds)
+gun = GunRelay(sounds, config.ME)
 chat_games = ChatGameRelay(sounds, config.ME)
 
 
@@ -202,7 +202,7 @@ async def stream_event_by_hand(req: StreamEventRequest):
     if not e:
         return {"ok": False, "why": "kind must be follow, sub, resub, gift_sub, gift_bomb, raid or cheer (with a user)"}
     sent = await stream_events.try_one(e)
-    return {"ok": sent, "why": "" if sent else "the hub isn't connected", "event": e}
+    return {"ok": sent, "why": "" if sent else _not_sent_why(), "event": e}
 
 
 class GunRequest(BaseModel):
@@ -212,17 +212,20 @@ class GunRequest(BaseModel):
     hit: Optional[bool] = None
 
 
+def _not_sent_why() -> str:
+    """Why a by-hand event didn't reach the hub (its ok is the hub's answer, 12-12)."""
+    return "the hub didn't answer" if sounds.stats.get("hub") else "the hub isn't connected"
+
+
 @app.post("/gun")
 async def gun_by_hand(req: GunRequest):
-    if req.phase == "start":
-        e = gun.start("by hand", test=True) or {"already": "on"}
-    elif req.phase == "shot":
-        e = gun.shot(req.user, req.text, "", req.hit, test=True)
-    elif req.phase == "end":
-        e = gun.end("by hand", test=True) or {"already": "off"}
-    else:
+    if req.phase not in ("start", "shot", "end"):
         return {"ok": False, "why": "phase must be start, shot or end"}
-    return {"ok": sounds.stats.get("hub", False), "event": e, "on": gun.on}
+    e, sent = await gun.by_hand(req.phase, req.user, req.text, req.hit)
+    if not e:                                   # (nothing sent)
+        already = "on" if req.phase == "start" else "off"
+        return {"ok": False, "why": f"it's already {already}", "event": {"already": already}, "on": gun.on}
+    return {"ok": sent, "why": "" if sent else _not_sent_why(), "event": e, "on": gun.on}
 
 
 class ChatGameRequest(BaseModel):
@@ -231,10 +234,10 @@ class ChatGameRequest(BaseModel):
 
 @app.post("/chat_game")
 async def chat_game_by_hand(req: ChatGameRequest):
-    e = chat_games.by_hand(req.text)
+    e, sent = await chat_games.by_hand(req.text)
     if not e:
         return {"ok": False, "why": "that isn't one of the roulette / snowball fight / chair lines"}
-    return {"ok": sounds.stats.get("hub", False), "event": e}
+    return {"ok": sent, "why": "" if sent else _not_sent_why(), "event": e}
 
 
 if __name__ == "__main__":
