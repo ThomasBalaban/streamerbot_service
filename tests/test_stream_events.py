@@ -1,6 +1,6 @@
 """Follows, subs, gift subs, raids and bits as the hub gets them (stream_events.py). Both shapes: the flat
 fields in @streamerbot/client's types, and Streamer.bot 1.0's `user: {id, login, name}` (its chat events,
-stream 19's capture). No real follow / sub / raid / cheer has been captured yet."""
+stream 19's capture). Real ones since: a resub (12-04), a raid and a follow (12-13); no cheer or gift yet."""
 import sys
 from pathlib import Path
 
@@ -21,6 +21,22 @@ def test_follow_both_shapes():
     for e in (flat, new):
         assert e["kind"] == "follow" and e["user"] == "TobyPasta" and not e["anonymous"] and not e["test"]
     assert ev("Follow", {"user": USER, "isTest": True})["test"]
+
+
+def test_real_follow_from_streamerbot_1_0_7():
+    """The first real follow (12-13) carried the follower only as `targetUser`, and was dropped for it. (Its shape,
+    with stand-in names and ids.)"""
+    real = {"targetUser": {"id": "77", "login": "newfollower", "name": "newfollower", "type": "twitch"},
+            "followedAt": "2026-12-14T01:53:48.4273744Z", "isTest": False,
+            "broadcaster": {"id": "1", "login": "peepingotter", "name": "PeepingOtter", "type": "twitch"},
+            "isInSharedChat": False, "isSharedChatHost": False, "isFromSharedChatGuest": False,
+            "createdAt": "2026-12-14T01:53:48.4273845Z"}
+    e = ev("Follow", real)
+    assert e["kind"] == "follow" and e["user"] == "newfollower" and not e["anonymous"] and not e["test"]
+    assert ev("Follow", {"targetUser": {"name": "x"}, "user": USER})["user"] == "TobyPasta"   # (user still first)
+    # only a follow reads it: in a gift's event a target could be who got it, not who gave it
+    assert ev("GiftSub", {"targetUser": {"login": "kid", "name": "Kid"}}) is None
+    assert ev("Cheer", {"targetUser": {"name": "Someone"}, "bits": 100}) is None
 
 
 def test_raid_both_shapes_and_every_size():

@@ -15,8 +15,10 @@ don't come from here: twitch_service marks them on the chat line itself (Twitch'
 
 Streamer.bot 1.0's chat events carry the person as `user: {id, login, name}` (stream 19's capture); the
 older flat fields (`displayName`, `userName`, `user_name`, Raid's `from_broadcaster_user_name`, ...) from
-@streamerbot/client's types are read too, since no follow, sub, raid or cheer has come through yet to
-show which these use.
+@streamerbot/client's types are read too. Real ones so far (Streamer.bot 1.0.7): a ReSub (12-04) carries the
+person as `user`; a Raid (12-13) the flat `from_broadcaster_user_*` fields; a Follow (12-13) the follower as
+`targetUser` (and nothing else: that first real follow was dropped for having no one in it). No cheer, gift
+or new sub yet.
 """
 import asyncio
 import re
@@ -108,6 +110,9 @@ def stream_event(source: str, type_: str, data) -> Optional[dict]:
     if kind == "sub" and type_ == "Sub" and _first(data, "isGift", "is_gift"):
         return None              # (a gifted sub: GiftSub says it, with who gave it)
     user = _who(data)
+    if kind == "follow" and not user and isinstance(data.get("targetUser"), (dict, str)):
+        user = _name(data["targetUser"])   # (1.0.7's Follow: the follower is its targetUser; only there, since in
+                                           #  a gift's event a target could be who got it, not who gave it)
     msg = data.get("message") if isinstance(data.get("message"), dict) else {}
     anonymous = bool(_first(data, "isAnonymous", "is_anonymous", "anonymous") or _first(msg, "isAnonymous", "is_anonymous")) \
         or user.lower() in ANONYMOUS
